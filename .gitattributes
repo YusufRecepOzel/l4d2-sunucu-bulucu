@@ -1,0 +1,6 @@
+# Depoda satır sonları LF kalsın: Linux'ta "#!/usr/bin/env python3" satırı
+# CRLF ile bozulur ve başlatıcı çalışmaz.
+* text=auto
+*.py  text eol=lf
+*.pyw text eol=lf
+*.png binary

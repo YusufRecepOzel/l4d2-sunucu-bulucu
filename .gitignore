@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Gizli bilgiler: API anahtarı içeren hiçbir dosya commit'lenmesin
+.env
+*.key
+anahtar*.txt
+key*.txt
+
+# Program ayarları normalde %APPDATA% altında durur; buraya kopyalanırsa
+ayarlar.json
+
+# Yerel notlar ve araç ayarları
+CLAUDE.md
+.claude/
+
+# İşletim sistemi ve editör dosyaları
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
