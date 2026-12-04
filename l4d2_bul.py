@@ -20,7 +20,7 @@ Güvenlik
 * Anahtar yalnızca HTTPS ile api.steampowered.com'a gider. Sertifika
   doğrulaması açıktır ve yönlendirmeler reddedilir (anahtar başka bir
   adrese sızamaz).
-* Filtre seçimlerin, tablo sıralaması ve pencere boyutu
+* Filtre seçimlerin, tablo sıralaması, dil, tema ve pencere boyutu
   %APPDATA%\\L4D2-Sunucu-Bulucu\\ayarlar.json dosyasına kaydedilir
   (Windows dışında ~/.config/l4d2-sunucu-bulucu/). API anahtarı bu dosyaya
   ASLA yazılmaz. Dosya okunurken her alan ayrıca doğrulanır.
@@ -107,6 +107,8 @@ DEFAULT_SORT_COL = "ping"
 DEFAULT_SORT_DESC = False
 DEFAULT_AUTO_CLEAR = True
 DEFAULT_CLEAR_HISTORY = False
+THEMES = ("system", "light", "dark")           # sistem = Windows'un uygulama teması
+DEFAULT_THEME = "system"
 
 
 # --------------------------------------------------------------------------
@@ -118,6 +120,10 @@ TEXTS = {
     "tr": {
         "app_title": "L4D2 Sunucu Bulucu",
         "lang_button": "English",
+        "theme_label": "Tema:",
+        "theme_system": "Sistem",
+        "theme_light": "Açık",
+        "theme_dark": "Koyu",
         "frame_key": " Steam API anahtarı (kaydedilmez) ",
         "show": "Göster",
         "clear": "Temizle",
@@ -175,7 +181,7 @@ TEXTS = {
         "dlg_no_sel_text": "Önce listeden bir sunucu seç.",
         "dlg_reset_text": ("Filtreler, pano seçenekleri, tablo sıralaması ve pencere boyutu "
                            "başlangıç değerlerine dönsün mü?\n\n"
-                           "API anahtarına ve dil seçimine dokunulmaz."),
+                           "API anahtarına, dil ve tema seçimine dokunulmaz."),
         "err_key_format": "API anahtarı 32 karakterlik bir kod olmalı (0-9, A-F).",
         "err_http_auth": ("Steam anahtarı reddetti (HTTP {code}). Anahtarı doğru "
                           "yapıştırdığından emin ol."),
@@ -204,6 +210,10 @@ TEXTS = {
     "en": {
         "app_title": "L4D2 Server Finder",
         "lang_button": "Türkçe",
+        "theme_label": "Theme:",
+        "theme_system": "System",
+        "theme_light": "Light",
+        "theme_dark": "Dark",
         "frame_key": " Steam API key (not saved) ",
         "show": "Show",
         "clear": "Clear",
@@ -261,7 +271,7 @@ TEXTS = {
         "dlg_no_sel_text": "Select a server from the list first.",
         "dlg_reset_text": ("Reset filters, clipboard options, table sorting and window "
                            "size to their defaults?\n\n"
-                           "Your API key and language choice are not touched."),
+                           "Your API key, language and theme choices are not touched."),
         "err_key_format": "The API key must be a 32-character code (0-9, A-F).",
         "err_http_auth": ("Steam rejected the key (HTTP {code}). Make sure you "
                           "pasted it correctly."),
@@ -779,8 +789,6 @@ def run_search(key: str, opts: dict, stop: threading.Event, post) -> None:
 # --------------------------------------------------------------------------
 # Arayüz
 # --------------------------------------------------------------------------
-ON_COLOR = "#8fe39a"
-OFF_COLOR = "#e4e4e4"
 MIN_WINDOW_HEIGHT = 620                        # en küçük genişlik içeriğe göre hesaplanır
 
 # (anahtar, etiket metni anahtarı, varsayılan, değer alanı | None)
@@ -809,6 +817,63 @@ COLUMNS = [
     ("name", "col_name", 380),
     ("addr", "col_addr", 170),
 ]
+
+
+# --------------------------------------------------------------------------
+# Tema (açık / koyu)
+# --------------------------------------------------------------------------
+# Açık temada ttk widget'ları sistemin kendi görünümünü kullanır; burada
+# yalnızca bizim boyadığımız parçalar var. Koyu temada her şey buradan.
+COLORS = {
+    "light": {
+        "toggle_on": "#8fe39a", "toggle_off": "#e4e4e4", "toggle_active": "#d2d2d2",
+        "toggle_fg": "#000000", "warning": "#a33", "hint": "#555",
+    },
+    "dark": {
+        "bg": "#1f1f1f", "field": "#2b2b2b", "fg": "#e6e6e6", "border": "#3c3c3c",
+        "button": "#333333", "button_active": "#3d3d3d", "select": "#2f5f8a",
+        "disabled": "#6b6b6b",
+        "toggle_on": "#2e7d46", "toggle_off": "#3a3a3a", "toggle_active": "#454545",
+        "toggle_fg": "#e6e6e6", "warning": "#ff8a80", "hint": "#9e9e9e",
+    },
+}
+THEME_CHECK_MS = 3000                          # "Sistem" seçiliyken Windows teması kontrolü
+
+
+def system_prefers_dark() -> bool:
+    """Windows'ta uygulamalar için koyu mod seçiliyse True. Diğer sistemlerde
+    (ya da okunamazsa) False: açık tema."""
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            value, kind = winreg.QueryValueEx(k, "AppsUseLightTheme")
+        return kind == winreg.REG_DWORD and value == 0
+    except (ImportError, OSError):
+        return False
+
+
+def set_dark_titlebar(root, dark: bool) -> None:
+    """Windows 10/11'de pencerenin başlık çubuğunu koyu/açık yapar.
+    Başka sistemlerde ya da eski Windows'ta sessizce hiçbir şey yapmaz."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        if not hwnd:
+            return
+        value = ctypes.c_int(1 if dark else 0)
+        for attr in (20, 19):                  # DWMWA_USE_IMMERSIVE_DARK_MODE (yeni / eski)
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attr, ctypes.byref(value), ctypes.sizeof(value)) == 0:
+                break
+        # Çerçeve yeniden çizilsin (NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED)
+        ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x37)
+    except Exception:
+        pass
 
 
 # --------------------------------------------------------------------------
@@ -911,6 +976,9 @@ def sanitize_settings(raw) -> dict:
     lang = raw.get("lang")
     if isinstance(lang, str) and lang in LANGUAGES:
         out["lang"] = lang
+    theme = raw.get("theme")
+    if isinstance(theme, str) and theme in THEMES:
+        out["theme"] = theme
     if parse_geometry(raw.get("geometry")) is not None:
         out["geometry"] = raw["geometry"]
     return scrub_secrets(out)
@@ -988,6 +1056,12 @@ class App:
         self.value_vars: dict = {}
         self._texts: list = []                 # (widget, metin anahtarı): dil değişince
         self._status = [("st_ready", {})]      # durum yazısı da anahtar olarak tutulur
+        self.style = ttk.Style(root)
+        self._light_theme = self.style.theme_use()   # sistemin kendi ttk görünümü
+        self._light_root_bg = root.cget("background")
+        self.theme_var = tk.StringVar(value=DEFAULT_THEME)
+        self._dark = None                      # o an uygulanan tema (None: henüz yok)
+        self._toggles: list = []               # kendimiz boyadığımız açık/kapalı düğmeler
 
         self._build_top_bar()
         self._build_key_frame()
@@ -995,7 +1069,7 @@ class App:
         self._build_action_frame()
         self._build_bottom()                   # tablodan ÖNCE: pencere kısalınca tablo küçülsün
         self._build_table()
-        self._update_minsize()
+        self._apply_theme()                    # varsayılan tema; kayıtlısı aşağıda gelir
 
         # Kayıtlı ayarlar (API anahtarı hariç), widget'lar kurulduktan sonra
         self.settings_file = settings_path()
@@ -1012,8 +1086,10 @@ class App:
 
         root.protocol("WM_DELETE_WINDOW", self._on_close)
         root.after(100, self._poll)
+        root.after(THEME_CHECK_MS, self._watch_system_theme)
 
         root.deiconify()
+        set_dark_titlebar(root, self._dark)    # pencere çerçevesi ancak şimdi var
         if self._zoom_on_show:                 # tam ekran, pencere göründükten sonra
             self._set_zoomed(True)
 
@@ -1029,6 +1105,12 @@ class App:
         f.pack(fill="x", padx=10, pady=(8, 0))
         self._tx(ttk.Button(f, command=self._toggle_language),
                  "lang_button").pack(side="right")
+        # Tema seçici (sağdan sola dizilir: Koyu, Açık, Sistem, "Tema:")
+        for value in reversed(THEMES):
+            self._tx(ttk.Radiobutton(f, variable=self.theme_var, value=value,
+                                     style="Toolbutton", command=self._apply_theme),
+                     "theme_" + value).pack(side="right", padx=(0, 2))
+        self._tx(ttk.Label(f), "theme_label").pack(side="right", padx=(0, 6))
 
     def _build_key_frame(self):
         f = self._tx(ttk.LabelFrame(self.root), "frame_key")
@@ -1046,26 +1128,24 @@ class App:
         self.auto_clear_var = tk.BooleanVar(value=DEFAULT_AUTO_CLEAR)
         self.clear_history_var = tk.BooleanVar(value=DEFAULT_CLEAR_HISTORY)
         self._history_cleared = False
-        self._tx(tk.Checkbutton(f, variable=self.auto_clear_var,
-                                indicatoron=False, selectcolor=ON_COLOR, bg=OFF_COLOR,
-                                padx=10, pady=4, cursor="hand2"),
-                 "auto_clear").pack(side="left", padx=(14, 4))
-        self._tx(tk.Checkbutton(f, variable=self.clear_history_var,
-                                indicatoron=False, selectcolor=ON_COLOR, bg=OFF_COLOR,
-                                padx=10, pady=4, cursor="hand2"),
-                 "clear_history").pack(side="left", padx=4)
-        self._tx(ttk.Label(f, foreground="#a33"), "key_warning").pack(side="left", padx=12)
+        for var, key, padx in ((self.auto_clear_var, "auto_clear", (14, 4)),
+                               (self.clear_history_var, "clear_history", 4)):
+            btn = tk.Checkbutton(f, variable=var, indicatoron=False,
+                                 padx=10, pady=4, cursor="hand2")
+            self._toggles.append(btn)          # renkleri temaya göre _apply_theme verir
+            self._tx(btn, key).pack(side="left", padx=padx)
+        self._warn_label = self._tx(ttk.Label(f), "key_warning")
+        self._warn_label.pack(side="left", padx=12)
 
         # Geçerli bir anahtar yapıştırılınca kısa süre sonra panoyu temizle
         self._scrub_job = None
         self.key_var.trace_add("write", self._on_key_changed)
 
     def _toggle_button(self, parent, label, var, row, col, width=34):
-        btn = tk.Checkbutton(parent, variable=var, indicatoron=False,
-                             selectcolor=ON_COLOR, bg=OFF_COLOR,
-                             activebackground="#d2d2d2", relief="raised",
+        btn = tk.Checkbutton(parent, variable=var, indicatoron=False, relief="raised",
                              padx=10, pady=5, anchor="w", width=width,
                              cursor="hand2")
+        self._toggles.append(btn)
         self._tx(btn, label)
         btn.grid(row=row, column=col, sticky="we", padx=4, pady=3)
         return btn
@@ -1131,7 +1211,8 @@ class App:
         self._tx(ttk.Button(f, command=self.copy_connect), "copy_connect").pack(side="left")
         self._tx(ttk.Button(f, command=self.open_in_steam),
                  "steam_connect").pack(side="left", padx=6)
-        self._tx(ttk.Label(f, foreground="#555"), "hint").pack(side="left", padx=12)
+        self._hint_label = self._tx(ttk.Label(f), "hint")
+        self._hint_label.pack(side="left", padx=12)
 
     # ---- dil --------------------------------------------------------------
     def _set_language(self, lang: str):
@@ -1163,6 +1244,79 @@ class App:
 
     def _refresh_status(self):
         self.status_var.set("".join(T(key, **params) for key, params in self._status))
+
+    # ---- tema -------------------------------------------------------------
+    def _wants_dark(self) -> bool:
+        mode = self.theme_var.get()
+        return mode == "dark" or (mode == "system" and system_prefers_dark())
+
+    def _apply_theme(self):
+        """Seçili temayı uygular; değişmediyse hiçbir şey yapmaz."""
+        dark = self._wants_dark()
+        if dark == self._dark:
+            return
+        self._dark = dark
+        c = COLORS["dark" if dark else "light"]
+        if dark:
+            self._style_dark(c)
+            self.root.configure(background=c["bg"])
+        else:
+            self.style.theme_use(self._light_theme)
+            self.root.configure(background=self._light_root_bg)
+        for btn in self._toggles:
+            btn.config(selectcolor=c["toggle_on"], background=c["toggle_off"],
+                       activebackground=c["toggle_active"], foreground=c["toggle_fg"],
+                       activeforeground=c["toggle_fg"],
+                       highlightbackground=c.get("bg", self._light_root_bg))
+        self._warn_label.config(foreground=c["warning"])
+        self._hint_label.config(foreground=c["hint"])
+        set_dark_titlebar(self.root, dark)
+        self._update_minsize()               # temalar arasında widget boyutu değişir
+
+    def _style_dark(self, c: dict):
+        """ttk widget'larını koyu renklere boyar. 'clam' teması renk
+        ayarlarının çoğuna izin verir; sistemin kendi teması vermez."""
+        s = self.style
+        s.theme_use("clam" if self._light_theme != "clam" else "alt")
+        s.configure(".", background=c["bg"], foreground=c["fg"],
+                    fieldbackground=c["field"], bordercolor=c["border"],
+                    lightcolor=c["border"], darkcolor=c["border"],
+                    troughcolor=c["field"], focuscolor=c["fg"],
+                    selectbackground=c["select"], selectforeground=c["fg"],
+                    insertcolor=c["fg"], arrowcolor=c["fg"])
+        s.map(".", foreground=[("disabled", c["disabled"])],
+              background=[("disabled", c["bg"])])
+        for name in ("TButton", "Toolbutton", "Treeview.Heading"):
+            s.configure(name, background=c["button"])
+            s.map(name, background=[("disabled", c["bg"]),
+                                    ("pressed", c["select"]), ("selected", c["select"]),
+                                    ("active", c["button_active"])],
+                  foreground=[("disabled", c["disabled"])])
+        for name in ("TEntry", "TSpinbox"):
+            s.configure(name, fieldbackground=c["field"], foreground=c["fg"],
+                        background=c["button"])
+            s.map(name, fieldbackground=[("disabled", c["bg"])])
+        s.configure("TCheckbutton", indicatorbackground=c["field"],
+                    indicatorforeground=c["fg"])
+        s.map("TCheckbutton", background=[("active", c["bg"])],
+              indicatorbackground=[("pressed", c["button_active"])])
+        s.configure("TLabelframe", background=c["bg"])
+        s.configure("TLabelframe.Label", background=c["bg"], foreground=c["fg"])
+        s.configure("Treeview", background=c["field"], fieldbackground=c["field"],
+                    foreground=c["fg"])
+        s.map("Treeview", background=[("selected", c["select"])],
+              foreground=[("selected", "#ffffff")])
+        s.configure("TProgressbar", background=c["toggle_on"], troughcolor=c["field"])
+        s.configure("TScrollbar", background=c["button"], troughcolor=c["bg"])
+        s.map("TScrollbar", background=[("active", c["button_active"])])
+
+    def _watch_system_theme(self):
+        """'Sistem' seçiliyken Windows'ta koyu/açık mod değişirse takip et."""
+        try:
+            if self.theme_var.get() == "system":
+                self._apply_theme()
+        finally:
+            self.root.after(THEME_CHECK_MS, self._watch_system_theme)
 
     # ---- olaylar ----------------------------------------------------------
     def _toggle_key_visibility(self):
@@ -1320,6 +1474,9 @@ class App:
         """Doğrulanmış ayar sözlüğünü Tk değişkenlerine uygular."""
         if "lang" in data:
             self._set_language(data["lang"])
+        if "theme" in data:                  # boyutu etkiler: pencere boyutundan önce
+            self.theme_var.set(data["theme"])
+            self._apply_theme()
         for k, v in data.get("toggles", {}).items():
             self.toggle_vars[k].set(v)
         for vkey, v in data.get("values", {}).items():
@@ -1358,6 +1515,7 @@ class App:
             "sort_col": self.sort_col,
             "sort_desc": bool(self.sort_desc),
             "lang": get_language(),
+            "theme": self.theme_var.get(),
         }
         self._track_window()
         if self._normal_geometry:
