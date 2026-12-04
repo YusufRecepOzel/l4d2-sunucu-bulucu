@@ -79,6 +79,9 @@ MAX_PING_TARGETS = 1500                        # bundan fazla adaya ping atma
 
 KEY_RE = re.compile(r"[0-9A-Fa-f]{32}")
 STANDARD_MAP_RE = re.compile(r"c\d{1,2}m\d_[a-z0-9_]+")   # c1m1_hotel gibi
+# Valve resmi sunucu adı: "Valve Left4Dead 2 Frankfurt Server (srcds1003-fra-dpkt.429.94)"
+# (Valve IP'leri değişse de bu ad kalıbı aynı kalıyor; taklit eden sadece gizlenir.)
+VALVE_NAME_RE = re.compile(r"Valve Left4Dead 2 [^()]{1,40} Server \(srcds[0-9]+-")
 
 # Valve'ın kendi sunucu ağları (resmi matchmaking sunucuları)
 VALVE_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
@@ -153,8 +156,9 @@ def parse_ipv4(text, allow_private: bool = False):
     return ip
 
 
-def is_valve_official(ip: ipaddress.IPv4Address) -> bool:
-    return any(ip in net for net in VALVE_NETWORKS)
+def is_valve_official(ip: ipaddress.IPv4Address, name: str = "") -> bool:
+    """Valve'ın resmi sunucusu mu? IP listesi eskiyebildiği için ada da bakılır."""
+    return any(ip in net for net in VALVE_NETWORKS) or bool(VALVE_NAME_RE.match(name))
 
 
 def real_players(s: dict) -> int:
@@ -173,18 +177,19 @@ def parse_api_server(raw, allow_private: bool = False):
     qport = to_int(qport_txt, 1, 65535, 0)
     if ip is None or qport == 0:
         return None
+    name = clean_text(raw.get("name"), 80)
     return {
         "ip": str(ip),
         "query_port": qport,
         "game_port": to_int(raw.get("gameport", qport), 1, 65535, qport),
-        "name": clean_text(raw.get("name"), 80),
+        "name": name,
         "map": clean_text(raw.get("map"), 48),
         "players": to_int(raw.get("players"), 0, 255, 0),
         "bots": to_int(raw.get("bots"), 0, 255, 0),
         "max_players": to_int(raw.get("max_players"), 0, 255, 0),
         "tags": clean_text(raw.get("gametype"), 200).lower(),
         "secure": raw.get("secure") is True,
-        "official": is_valve_official(ip),
+        "official": is_valve_official(ip, name),
         "password": False,
         "ping": None,
     }
