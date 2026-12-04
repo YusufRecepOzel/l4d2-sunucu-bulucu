@@ -8,7 +8,9 @@ kapatabildiğin filtrelere göre süzer ve her sunucunun ping'ini KENDİ
 bilgisayarından ölçer.
 
 Gereksinim : Python 3.8+ (python.org). Ek kütüphane gerekmez.
-Çalıştırma : py l4d2_bul.py      (ya da dosyaya çift tıkla)
+Çalıştırma : "L4D2 Sunucu Bulucu.pyw" dosyasına çift tıkla (konsol açılmaz).
+             Hataları konsolda görmek için: py l4d2_bul.py
+             İki dosya da AYNI klasörde durmalı.
 
 Güvenlik
 --------
@@ -42,9 +44,11 @@ import socket
 import ssl
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+import traceback
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -730,6 +734,8 @@ class App:
         self.root = root
         root.title("L4D2 Sunucu Bulucu")
         root.minsize(980, 620)
+        self._error_box_open = False
+        root.report_callback_exception = self._report_callback_error
         self.q: queue.Queue = queue.Queue()
         self.stop = threading.Event()
         self.worker = None
@@ -946,13 +952,30 @@ class App:
     def _post(self, *msg):
         self.q.put(msg)
 
+    def _report_callback_error(self, exc_type, exc, tb):
+        """Düğme/zamanlayıcı içindeki hata: konsolsuzken de görünsün.
+        Kutuya yalnızca hatanın türü ve yeri yazılır, metni yazılmaz."""
+        if sys.stderr is not None:           # konsollu çalışmada tam döküm (eskisi gibi)
+            traceback.print_exception(exc_type, exc, tb)
+        if self._error_box_open:             # aynı anda tek kutu: üst üste yığılmasın
+            return
+        self._error_box_open = True
+        try:
+            show_error_box(APP_TITLE,
+                           f"Beklenmeyen bir hata oluştu ({describe_error(exc_type, tb)}).\n\n"
+                           "Program çalışmaya devam ediyor. Sorun sürerse programı "
+                           "kapatıp yeniden aç.", parent=self.root)
+        finally:
+            self._error_box_open = False
+
     def _poll(self):
         try:
             while True:
                 self._handle(self.q.get_nowait())
         except queue.Empty:
             pass
-        self.root.after(100, self._poll)
+        finally:                             # bir mesajda hata olsa da dinleme sürsün
+            self.root.after(100, self._poll)
 
     def _finish(self):
         self.search_btn.config(state="normal")
@@ -1207,19 +1230,99 @@ class App:
         self.root.destroy()
 
 
+# --------------------------------------------------------------------------
+# Hata kutusu (konsolsuz .pyw ile çalışırken de hata görünsün)
+# --------------------------------------------------------------------------
+APP_TITLE = "L4D2 Sunucu Bulucu"
+TKINTER_HELP = (
+    "Tkinter (Python'un pencere kütüphanesi) bulunamadı.\n\n"
+    "Windows / macOS: Python'u python.org'dan kurarken 'tcl/tk and IDLE' "
+    "seçeneğinin işaretli olduğundan emin ol.\n"
+    "Linux: Debian/Ubuntu'da 'sudo apt install python3-tk', Fedora'da "
+    "'sudo dnf install python3-tkinter' komutunu çalıştır.")
+
+
+def error_location(tb) -> str:
+    """Hatanın yeri: 'dosya.py:satır (fonksiyon)'. Hata METNİ değil: içinde
+    kutulara girilen değerler (anahtar dahil) olabilir."""
+    frames = traceback.extract_tb(tb) if tb is not None else []
+    if not frames:
+        return ""
+    f = frames[-1]
+    return f"{os.path.basename(f.filename)}:{f.lineno} ({f.name})"
+
+
+def describe_error(exc_type, tb) -> str:
+    where = error_location(tb)
+    return f"{exc_type.__name__}, {where}" if where else exc_type.__name__
+
+
+def show_error_box(title: str, text: str, parent=None) -> None:
+    """Hata kutusu: Tk -> Windows MessageBoxW -> Linux zenity/kdialog.
+    Konsol varsa oraya da yazar. Kendisi asla istisna fırlatmaz.
+    (Başlatıcıda bunun kısa bir kopyası var: l4d2_bul.py bulunamazsa diye.)"""
+    if sys.stderr is not None:             # pythonw'da stderr yoktur (None)
+        try:
+            print(f"{title}: {text}", file=sys.stderr)
+        except Exception:
+            pass
+    if tk is not None:
+        try:
+            if parent is not None:
+                messagebox.showerror(title, text, parent=parent)
+                return
+            r = tk.Tk()
+            r.withdraw()
+            try:
+                messagebox.showerror(title, text, parent=r)
+            finally:
+                r.destroy()
+            return
+        except Exception:                  # ekran yok vb.: sıradaki yolu dene
+            pass
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, title, 0x10)   # MB_ICONERROR
+        except Exception:
+            pass
+        return
+    # Linux masaüstü: tam yolla, kabuk olmadan; metin argüman olarak gider
+    for cmd in (["/usr/bin/zenity", "--error", "--no-markup", "--title", title, "--text", text],
+                ["/usr/bin/kdialog", "--title", title, "--error", text]):
+        if os.path.isfile(cmd[0]):
+            try:
+                subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+                return
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+
 def main():
     if tk is None:
-        print("Tkinter bulunamadı. Python'u python.org'dan kurarken 'tcl/tk' seçeneğinin "
-              "işaretli olduğundan emin ol.")
+        show_error_box(APP_TITLE, TKINTER_HELP)
         return
     try:                                   # Windows'ta bulanık yazıyı önle
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
-    root = tk.Tk()
-    App(root)
-    root.mainloop()
+    root = None
+    try:
+        root = tk.Tk()
+        App(root)
+        root.mainloop()
+    except Exception as e:                 # açılışta hata: konsol yoksa da görünsün
+        if sys.stderr is not None:
+            traceback.print_exc()
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
+        show_error_box(APP_TITLE, "Program başlatılamadı "
+                       f"({describe_error(type(e), e.__traceback__)}).")
 
 
 if __name__ == "__main__":
