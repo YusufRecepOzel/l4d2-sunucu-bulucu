@@ -20,20 +20,61 @@ modsuz, sana yakın Versus sunucularını birkaç saniyede bulursun.
 - Filtre seçimlerin, dil, tema ve pencere boyutu bir sonraki açılışta
   hatırlanır
 
-## Gereksinimler
+## Hızlı başlangıç (Windows)
 
-- **Python 3.8 veya üstü.** Windows'ta [python.org](https://www.python.org/downloads/)
-  adresinden kur. Kurulumda **"tcl/tk and IDLE"** seçeneği işaretli kalsın
-  (varsayılan olarak işaretlidir).
-  - Linux'ta pencere kütüphanesi ayrı paket olabilir:
-    Debian/Ubuntu `sudo apt install python3-tk`,
-    Fedora `sudo dnf install python3-tkinter`.
-- **Steam Web API anahtarı** (ücretsiz, aşağıda nasıl alınacağı yazıyor).
+1. **Python'u kur** (bir kerelik, yaklaşık 2 dakika). Aşağıda anlatılıyor.
+2. **Programı indir:** sağdaki **Releases** → en son sürüm → **Source code (zip)**.
+   ZIP'i bir klasöre çıkar.
+3. **Steam API anahtarı al** (ücretsiz). Aşağıda anlatılıyor.
+4. `L4D2 Sunucu Bulucu.pyw` dosyasına **çift tıkla**, anahtarı yapıştır, **Ara**'ya bas.
+
+## Python kurulumu
+
+Program Python ile yazıldı; çalışması için bilgisayarında **Python 3.8 veya
+üstü** olmalı. Python ücretsizdir ve resmi sitesinden kurulur. Python'u daha
+önce kurduysan bu bölümü atla.
+
+### Windows
+
+1. <https://www.python.org/downloads/> adresine git.
+2. Sayfadaki büyük indirme düğmesinin altında **"standalone installer"** (tek
+   parça kurulum dosyası) bağlantısı var; ona tıklayıp dosyayı indir.
+   (`python-3.xx.x-amd64.exe` gibi bir adı olur.)
+3. İndirdiğin dosyayı çalıştır ve ilk ekranda **Install Now**'a bas.
+   Başka bir ayarı değiştirmen gerekmiyor: programın ihtiyaç duyduğu pencere
+   kütüphanesi (Tcl/Tk) ve `.pyw` dosyalarını çift tıklayınca açan
+   ilişkilendirme varsayılan olarak kurulur.
+4. "Setup was successful" yazınca **Close**'a bas. Bitti; bilgisayarı yeniden
+   başlatman gerekmez.
+
+<details>
+<summary>Büyük indirme düğmesiyle ("Python install manager") kurmak istersen</summary>
+
+python.org artık yeni bir kurulum aracı da öneriyor (**Python install
+manager**; Microsoft Store'da da var). Bu yolu seçersen kurulumdan sonra
+**bir kez** şunu yapman gerekir, yoksa Python'un kendisi henüz inmemiş olur:
+
+1. Başlat menüsünde **Terminal** (ya da PowerShell) yazıp aç.
+2. `python` yazıp Enter'a bas. Araç en son Python sürümünü indirip kurar;
+   soru sorarsa `Y` ile onayla.
+3. `>>>` işaretini görünce `exit()` yazıp Enter'a bas ve pencereyi kapat.
+
+Bundan sonra `.pyw` dosyasına çift tıklamak yeterli.
+</details>
+
+### Linux / macOS
+
+Python genelde yüklü gelir. Linux'ta pencere kütüphanesi ayrı paket olabilir:
+Debian/Ubuntu `sudo apt install python3-tk`, Fedora
+`sudo dnf install python3-tkinter`. macOS'ta Python'u python.org'dan kurmak
+en sorunsuz yoldur.
 
 ## İndirme
 
-Bu sayfanın üstündeki yeşil **Code** düğmesi → **Download ZIP**. ZIP'i bir
-klasöre çıkar. Klasörde şu iki dosya **birlikte** durmalı:
+Sağdaki **Releases** bölümünden en son sürümü aç ve **Source code (zip)**
+dosyasını indir (ya da sayfanın üstündeki yeşil **Code** düğmesi →
+**Download ZIP**). ZIP'i bir klasöre çıkar. Klasörde şu iki dosya
+**birlikte** durmalı:
 
 | Dosya | Ne işe yarar |
 |---|---|
@@ -160,12 +201,13 @@ temada da açık renkli görünebilir.
 | Belirti | Çözüm |
 |---|---|
 | "l4d2_bul.py bu dosyanın yanında bulunamadı" | İki dosya aynı klasörde olmalı. Masaüstüne kopyalamak yerine kısayol oluştur ([Çalıştırma](#çalıştırma)). |
-| "Tkinter bulunamadı" | Python'u "tcl/tk and IDLE" seçeneğiyle yeniden kur; Linux'ta `python3-tk` paketini kur. |
+| "Tkinter bulunamadı" | Python kurulumunu yeniden çalıştır → **Modify** → "tcl/tk and IDLE" işaretli olsun; Linux'ta `python3-tk` paketini kur. |
 | "Steam anahtarı reddetti (HTTP 401/403)" | Anahtarı eksiksiz yapıştırdığından emin ol; gerekirse yeni anahtar al. |
 | "Çok sık istek gönderildi" | Biraz bekleyip tekrar ara. |
 | "Ayarlar okunamadı, varsayılanlar kullanılıyor." | Ayar dosyası bozulmuş; program bir sonraki kapanışta yenisini yazar. |
 | Hiç sonuç yok | Filtreleri gevşet: "En yüksek ping"i artır ya da "Sunucu kapasitesi tam olarak"ı kapat. |
-| Çift tıklayınca bir şey olmuyor | Terminalden `py l4d2_bul.py` ile çalıştırıp hata mesajına bak. |
+| Çift tıklayınca dosya Not Defteri'nde açılıyor ya da Windows "nasıl açmak istersiniz" diye soruyor | Python kurulu değil ya da `.pyw` dosyaları Python'a bağlı değil. [Python kurulumu](#python-kurulumu) adımlarını yap. Python kuruluysa: dosyaya sağ tıkla → **Birlikte aç** → **Başka bir uygulama seç** → listeden **Python** (ya da *pythonw*) → **Her zaman**. |
+| Çift tıklayınca bir şey olmuyor | Dosyanın olduğu klasörde adres çubuğuna `cmd` yazıp Enter'a bas, açılan pencerede `py l4d2_bul.py` yazıp hata mesajına bak. `py` tanınmıyorsa Python kurulu değildir. |
 
 ## Lisans
 

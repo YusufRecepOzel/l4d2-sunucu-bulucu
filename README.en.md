@@ -20,20 +20,60 @@ fighting the in-game server browser.
 - Your filter choices, language, theme and window size are remembered
   between runs
 
-## Requirements
+## Quick start (Windows)
 
-- **Python 3.8 or newer.** On Windows, install it from
-  [python.org](https://www.python.org/downloads/) and keep
-  **"tcl/tk and IDLE"** checked (it is checked by default).
-  - On Linux the GUI toolkit may be a separate package:
-    Debian/Ubuntu `sudo apt install python3-tk`,
-    Fedora `sudo dnf install python3-tkinter`.
-- **A Steam Web API key** (free, see below).
+1. **Install Python** (one time, about 2 minutes). See below.
+2. **Download the program:** **Releases** on the right → latest release →
+   **Source code (zip)**. Extract the ZIP into a folder.
+3. **Get a Steam API key** (free). See below.
+4. **Double-click** `L4D2 Sunucu Bulucu.pyw`, paste the key, press **Search**.
+
+## Installing Python
+
+The program is written in Python, so your computer needs **Python 3.8 or
+newer**. Python is free and installed from its official site. Skip this
+section if you already have it.
+
+### Windows
+
+1. Go to <https://www.python.org/downloads/>.
+2. Under the big download button there is a **"standalone installer"** link;
+   click it and download the file (named like `python-3.xx.x-amd64.exe`).
+3. Run the downloaded file and press **Install Now** on the first screen.
+   You do not need to change anything else: the GUI toolkit the program needs
+   (Tcl/Tk) and the association that opens `.pyw` files on double-click are
+   installed by default.
+4. When it says "Setup was successful", press **Close**. Done; no restart
+   needed.
+
+<details>
+<summary>If you prefer the big download button ("Python install manager")</summary>
+
+python.org now also offers a new installation tool (**Python install
+manager**, also on the Microsoft Store). If you use it, you have to do this
+**once** after installing, otherwise Python itself is not downloaded yet:
+
+1. Open **Terminal** (or PowerShell) from the Start menu.
+2. Type `python` and press Enter. The tool downloads and installs the latest
+   Python; if it asks anything, answer `Y`.
+3. When you see `>>>`, type `exit()`, press Enter and close the window.
+
+After that, double-clicking the `.pyw` file is enough.
+</details>
+
+### Linux / macOS
+
+Python is usually preinstalled. On Linux the GUI toolkit may be a separate
+package: Debian/Ubuntu `sudo apt install python3-tk`, Fedora
+`sudo dnf install python3-tkinter`. On macOS, installing Python from
+python.org is the smoothest option.
 
 ## Download
 
-Click the green **Code** button at the top of this page → **Download ZIP**
-and extract it. These two files must stay **in the same folder**:
+Open the latest release under **Releases** on the right and download
+**Source code (zip)** (or use the green **Code** button at the top of the
+page → **Download ZIP**). Extract it. These two files must stay **in the
+same folder**:
 
 | File | Purpose |
 |---|---|
@@ -163,12 +203,13 @@ stay light even in the dark theme.
 | Message / symptom | Fix |
 |---|---|
 | "l4d2_bul.py was not found next to this file" | Both files must be in the same folder. Create a shortcut instead of copying ([Running](#running)). |
-| "Tkinter … was not found" | Reinstall Python with "tcl/tk and IDLE"; on Linux install `python3-tk`. |
+| "Tkinter … was not found" | Run the Python installer again → **Modify** → keep "tcl/tk and IDLE" checked; on Linux install `python3-tk`. |
 | "Steam rejected the key (HTTP 401/403)" | Make sure you pasted the whole key; create a new one if needed. |
 | "Too many requests" | Wait a little and search again. |
 | "Settings could not be read; using defaults." | The settings file is damaged; a new one is written on the next exit. |
 | No results | Loosen the filters: raise "Max ping" or turn off "Server capacity exactly". |
-| Nothing happens on double-click | Run `py l4d2_bul.py` from a terminal and read the error. |
+| Double-clicking opens the file in Notepad, or Windows asks how to open it | Python is not installed, or `.pyw` files are not linked to it. Follow [Installing Python](#installing-python). If Python is installed: right-click the file → **Open with** → **Choose another app** → **Python** (or *pythonw*) → **Always**. |
+| Nothing happens on double-click | In the program's folder, type `cmd` in the address bar and press Enter, then run `py l4d2_bul.py` and read the error. If `py` is not recognized, Python is not installed. |
 
 ## License
 
