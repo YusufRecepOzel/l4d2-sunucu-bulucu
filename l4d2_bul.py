@@ -18,6 +18,10 @@ Güvenlik
 * Anahtar yalnızca HTTPS ile api.steampowered.com'a gider. Sertifika
   doğrulaması açıktır ve yönlendirmeler reddedilir (anahtar başka bir
   adrese sızamaz).
+* Filtre seçimlerin, tablo sıralaması ve pencere boyutu
+  %APPDATA%\\L4D2-Sunucu-Bulucu\\ayarlar.json dosyasına kaydedilir
+  (Windows dışında ~/.config/l4d2-sunucu-bulucu/). API anahtarı bu dosyaya
+  ASLA yazılmaz. Dosya okunurken her alan ayrıca doğrulanır.
 * Sunuculardan gelen isim/harita gibi metinler güvenilmez kabul edilir:
   kontrol karakterleri temizlenir, uzunluk sınırlanır.
 * Ping sorguları yalnızca Steam listesinden gelen, genel (public) IPv4
@@ -38,6 +42,7 @@ import socket
 import ssl
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 import unicodedata
@@ -80,6 +85,21 @@ VALVE_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
 ))
 
 A2S_INFO = b"\xFF\xFF\xFF\xFFTSource Engine Query\x00"
+
+# Ayar dosyası (yalnızca filtreler ve pencere; API anahtarı ASLA yazılmaz)
+SETTINGS_DIR_WIN = "L4D2-Sunucu-Bulucu"        # %APPDATA% altında
+SETTINGS_DIR_OTHER = "l4d2-sunucu-bulucu"      # ~/.config altında
+SETTINGS_FILE = "ayarlar.json"
+SETTINGS_VERSION = 1
+MAX_SETTINGS_BYTES = 64 * 1024                 # 64 KB üstü dosyayı reddet
+# GENxYÜK ya da GENxYÜK+X+Y (X/Y eksi olabilir: ikinci monitör)
+GEOMETRY_RE = re.compile(r"([0-9]{1,5})x([0-9]{1,5})(?:\+(-?[0-9]{1,6})\+(-?[0-9]{1,6}))?")
+
+# Başlangıç değerleri ("Varsayılanlara dön" de bunları kullanır)
+DEFAULT_SORT_COL = "ping"
+DEFAULT_SORT_DESC = False
+DEFAULT_AUTO_CLEAR = True
+DEFAULT_CLEAR_HISTORY = False
 
 
 class UserFacingError(Exception):
@@ -554,6 +574,157 @@ COLUMNS = [
 ]
 
 
+# --------------------------------------------------------------------------
+# Ayarlar (kaydet / yükle) — Tk'dan bağımsız, ayrıca denenebilir
+# --------------------------------------------------------------------------
+_TOGGLE_KEYS = frozenset([t[0] for t in VALUE_TOGGLES] + [t[0] for t in SIMPLE_TOGGLES])
+_VALUE_SPECS = {t[3][0]: t[3] for t in VALUE_TOGGLES}
+_COLUMN_IDS = tuple(c[0] for c in COLUMNS)
+_BOOL_FIELDS = ("auto_clear", "clear_history", "sort_desc", "zoomed")
+
+
+def settings_path() -> str:
+    """Ayar dosyasının yolu. Scriptin yanına DEĞİL, kullanıcı klasörüne."""
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        base = os.environ.get("APPDATA", "")
+        if not os.path.isabs(base):
+            base = os.path.join(home, "AppData", "Roaming")
+        return os.path.join(base, SETTINGS_DIR_WIN, SETTINGS_FILE)
+    base = os.environ.get("XDG_CONFIG_HOME", "")
+    if not os.path.isabs(base):                # göreli yol XDG'ye göre yok sayılır
+        base = os.path.join(home, ".config")
+    return os.path.join(base, SETTINGS_DIR_OTHER, SETTINGS_FILE)
+
+
+def default_settings() -> dict:
+    """Koddaki başlangıç değerleri (pencere boyutu hariç)."""
+    toggles = {k: d for k, _label, d, _spec in VALUE_TOGGLES}
+    toggles.update({k: d for k, _label, d in SIMPLE_TOGGLES})
+    return {
+        "surum": SETTINGS_VERSION,
+        "toggles": toggles,
+        "values": {spec[0]: spec[1] for _k, _label, _d, spec in VALUE_TOGGLES},
+        "auto_clear": DEFAULT_AUTO_CLEAR,
+        "clear_history": DEFAULT_CLEAR_HISTORY,
+        "sort_col": DEFAULT_SORT_COL,
+        "sort_desc": DEFAULT_SORT_DESC,
+    }
+
+
+def parse_geometry(text):
+    """'GENxYÜK+X+Y' -> (gen, yük, x, y); konum yoksa x ve y None. Bozuksa None."""
+    m = GEOMETRY_RE.fullmatch(text) if isinstance(text, str) else None
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    if w < 1 or h < 1:
+        return None
+    if m.group(3) is None:
+        return w, h, None, None
+    return w, h, int(m.group(3)), int(m.group(4))
+
+
+def scrub_secrets(data: dict) -> dict:
+    """Metin alanına yanlışlıkla API anahtarı yapıştırıldıysa o alanı boşaltır."""
+    values = data.get("values")
+    if isinstance(values, dict):
+        text = values.get("name_text")
+        if isinstance(text, str) and KEY_RE.search(text):
+            data = dict(data, values=dict(values, name_text=""))
+    return data
+
+
+def sanitize_settings(raw) -> dict:
+    """Dosyadan okunan veriyi doğrular. Geçersiz alan tek başına atlanır."""
+    if not isinstance(raw, dict):
+        return {}
+    ver = raw.get("surum")
+    if isinstance(ver, bool) or ver != SETTINGS_VERSION:   # True == 1 olmasın
+        return {}
+    out = {"surum": SETTINGS_VERSION}
+
+    toggles = raw.get("toggles")
+    if isinstance(toggles, dict):
+        clean = {k: v for k, v in toggles.items()
+                 if k in _TOGGLE_KEYS and isinstance(v, bool)}
+        if clean:
+            out["toggles"] = clean
+
+    values = raw.get("values")
+    if isinstance(values, dict):
+        clean = {}
+        for vkey, spec in _VALUE_SPECS.items():
+            v = values.get(vkey)
+            if spec[2] == "text":
+                if isinstance(v, str):
+                    clean[vkey] = clean_text(v, 40)
+            elif (isinstance(v, int) and not isinstance(v, bool)
+                  and spec[2] <= v <= spec[3]):
+                clean[vkey] = v                # "8", 8.5, 1e999 kabul edilmez
+        if clean:
+            out["values"] = clean
+
+    for k in _BOOL_FIELDS:
+        if isinstance(raw.get(k), bool):
+            out[k] = raw[k]
+    sort_col = raw.get("sort_col")
+    if isinstance(sort_col, str) and sort_col in _COLUMN_IDS:
+        out["sort_col"] = sort_col
+    if parse_geometry(raw.get("geometry")) is not None:
+        out["geometry"] = raw["geometry"]
+    return scrub_secrets(out)
+
+
+def load_settings(path: str):
+    """Ayarları okur. Dosya yoksa {} , okunamaz/bozuksa None döner. Asla patlamaz."""
+    try:
+        if not os.path.exists(path):
+            return {}
+        if not os.path.isfile(path):           # klasör, boru vb. okunmaz
+            return None
+        with open(path, "rb") as f:
+            body = f.read(MAX_SETTINGS_BYTES + 1)
+    except OSError:
+        return None
+    if len(body) > MAX_SETTINGS_BYTES:
+        return None
+    try:
+        raw = json.loads(body.decode("utf-8-sig"))   # Not Defteri BOM'u da olur
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    return sanitize_settings(raw)
+
+
+def save_settings(path: str, data: dict) -> bool:
+    """Ayarları atomik olarak yazar (geçici dosya -> fsync -> replace)."""
+    tmp = None
+    try:
+        text = json.dumps(scrub_secrets(data), ensure_ascii=False, indent=2)
+        if KEY_RE.search(text):                # son savunma: anahtar deseni varsa yazma
+            return False
+        folder = os.path.dirname(path)
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".ayarlar-", suffix=".tmp", dir=folder)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        tmp = None
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+    finally:
+        if tmp is not None:                    # yarım kalan geçici dosyayı sil
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -564,7 +735,7 @@ class App:
         self.worker = None
         self.results: list = []
         self.by_iid: dict = {}
-        self.sort_col, self.sort_desc = "ping", False
+        self.sort_col, self.sort_desc = DEFAULT_SORT_COL, DEFAULT_SORT_DESC
 
         self.toggle_vars: dict = {}
         self.value_vars: dict = {}
@@ -574,6 +745,14 @@ class App:
         self._build_action_frame()
         self._build_table()
         self._build_bottom()
+
+        # Kayıtlı ayarlar (API anahtarı hariç), widget'lar kurulduktan sonra
+        self.settings_file = settings_path()
+        self._last_settings: dict = {}
+        self._normal_geometry = None           # tam ekran değilkenki boyut/konum
+        self._zoomed = False
+        self._load_settings()
+        root.bind("<Configure>", self._on_configure, add="+")
 
         env_key = os.environ.get("STEAM_API_KEY", "").strip()
         if KEY_RE.fullmatch(env_key):
@@ -595,8 +774,8 @@ class App:
                         command=self._toggle_key_visibility).pack(side="left", padx=4)
         ttk.Button(f, text="Temizle", command=lambda: self.key_var.set("")).pack(side="left", padx=4)
 
-        self.auto_clear_var = tk.BooleanVar(value=True)
-        self.clear_history_var = tk.BooleanVar(value=False)
+        self.auto_clear_var = tk.BooleanVar(value=DEFAULT_AUTO_CLEAR)
+        self.clear_history_var = tk.BooleanVar(value=DEFAULT_CLEAR_HISTORY)
         self._history_cleared = False
         tk.Checkbutton(f, text="Panoyu otomatik temizle", variable=self.auto_clear_var,
                        indicatoron=False, selectcolor=ON_COLOR, bg=OFF_COLOR, padx=10, pady=4,
@@ -652,6 +831,8 @@ class App:
         self.stop_btn = ttk.Button(f, text="Durdur", command=self.stop_search,
                                    width=10, state="disabled")
         self.stop_btn.pack(side="left", padx=6)
+        ttk.Button(f, text="Varsayılanlara dön",
+                   command=self.reset_defaults).pack(side="left")
         self.progress = ttk.Progressbar(f, length=220, mode="determinate")
         self.progress.pack(side="left", padx=10)
         self.status_var = tk.StringVar(value="Anahtarı yapıştır, filtreleri seç ve Ara'ya bas.")
@@ -743,6 +924,7 @@ class App:
         except ValueError as e:
             messagebox.showerror("Geçersiz değer", str(e))
             return
+        self._save_settings()                # program çökse bile son ayarlar kalsın
 
         if self._scrub_job is not None:      # beklemeden şimdi temizle
             self.root.after_cancel(self._scrub_job)
@@ -804,6 +986,157 @@ class App:
             self.status_var.set("Hata.")
             messagebox.showerror("Hata", msg[1])
 
+    # ---- ayarlar ----------------------------------------------------------
+    def _load_settings(self):
+        """Ayar dosyasını okuyup uygular. Hata olursa varsayılanlarla devam."""
+        try:
+            data = load_settings(self.settings_file)
+            if data is not None:
+                self._apply_settings(data)
+                self._last_settings = data
+                return
+        except Exception:                    # açılış asla çökmesin
+            pass
+        self.status_var.set("Ayarlar okunamadı, varsayılanlar kullanılıyor.")
+
+    def _apply_settings(self, data: dict):
+        """Doğrulanmış ayar sözlüğünü Tk değişkenlerine uygular."""
+        for k, v in data.get("toggles", {}).items():
+            self.toggle_vars[k].set(v)
+        for vkey, v in data.get("values", {}).items():
+            self.value_vars[vkey][0].set(str(v))
+        if "auto_clear" in data:
+            self.auto_clear_var.set(data["auto_clear"])
+        if "clear_history" in data:
+            self.clear_history_var.set(data["clear_history"])
+        self.sort_col = data.get("sort_col", self.sort_col)
+        self.sort_desc = data.get("sort_desc", self.sort_desc)
+        self._apply_geometry(data.get("geometry"), data.get("zoomed", False))
+        self._render()
+
+    def _gather_settings(self) -> dict:
+        """Kaydedilecek ayarları alan alan toplar. API anahtarı burada YOK."""
+        last_values = self._last_settings.get("values", {})
+        values = {}
+        for vkey, (sv, spec, _label) in self.value_vars.items():
+            if spec[2] == "text":
+                values[vkey] = clean_text(sv.get(), 40)
+                continue
+            try:
+                n = int(sv.get().strip())
+            except ValueError:
+                n = None
+            if n is not None and spec[2] <= n <= spec[3]:
+                values[vkey] = n
+            elif vkey in last_values:        # geçersizse son geçerli değer kalsın
+                values[vkey] = last_values[vkey]
+        data = {
+            "surum": SETTINGS_VERSION,
+            "toggles": {k: bool(v.get()) for k, v in self.toggle_vars.items()},
+            "values": values,
+            "auto_clear": bool(self.auto_clear_var.get()),
+            "clear_history": bool(self.clear_history_var.get()),
+            "sort_col": self.sort_col,
+            "sort_desc": bool(self.sort_desc),
+        }
+        self._track_window()
+        if self._normal_geometry:
+            data["geometry"] = self._normal_geometry
+        data["zoomed"] = self._zoomed
+        return data
+
+    def _save_settings(self):
+        """Ayarları diske yazar; hata olursa sessizce geçer."""
+        try:
+            self._last_settings = self._gather_settings()
+            save_settings(self.settings_file, self._last_settings)
+        except Exception:
+            pass
+
+    def reset_defaults(self):
+        if not messagebox.askyesno(
+                "Varsayılanlara dön",
+                "Filtreler, pano seçenekleri, tablo sıralaması ve pencere boyutu "
+                "başlangıç değerlerine dönsün mü?\n\nAPI anahtarına dokunulmaz."):
+            return
+        defaults = default_settings()
+        self._apply_settings(defaults)
+        self._last_settings = defaults
+        self._set_zoomed(False)
+        self._zoomed = False
+        self.root.geometry("")               # içeriğin istediği boyuta dön
+        self._normal_geometry = None
+        self.status_var.set("Ayarlar varsayılanlara döndürüldü.")
+
+    # ---- pencere boyutu ---------------------------------------------------
+    def _screen_bounds(self):
+        """Tüm monitörleri kapsayan alan: (x, y, genişlik, yükseklik)."""
+        if os.name == "nt":
+            try:
+                import ctypes
+                metric = ctypes.windll.user32.GetSystemMetrics
+                w, h = metric(78), metric(79)    # SM_CXVIRTUALSCREEN / CY
+                if w > 0 and h > 0:
+                    return metric(76), metric(77), w, h   # SM_X/YVIRTUALSCREEN
+            except Exception:
+                pass
+        return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+
+    def _apply_geometry(self, geom, zoomed: bool):
+        g = parse_geometry(geom)
+        if g is not None:
+            w, h, x, y = g
+            bx, by, bw, bh = self._screen_bounds()
+            min_w, min_h = self.root.minsize()
+            w, h = max(min(w, bw), min_w), max(min(h, bh), min_h)
+            text = f"{w}x{h}"
+            # Konum ekran dışına düşüyorsa (monitör değişmiş olabilir) yalnızca
+            # boyut. 20 px pay: Windows kenara yaslı pencereyi -7 gibi verir.
+            if (x is not None and bx - 20 <= x <= bx + bw - 100
+                    and by - 20 <= y <= by + bh - 50):
+                text += f"+{x}+{y}"
+            self.root.geometry(text)
+            self._normal_geometry = text
+        if zoomed:
+            self._set_zoomed(True)
+        self._zoomed = zoomed
+
+    def _is_zoomed(self) -> bool:
+        try:
+            if self.root.state() == "zoomed":    # Windows / macOS
+                return True
+        except tk.TclError:
+            pass
+        try:
+            return bool(int(self.root.attributes("-zoomed")))   # Linux (X11)
+        except (tk.TclError, ValueError):
+            return False
+
+    def _set_zoomed(self, on: bool):
+        try:
+            self.root.state("zoomed" if on else "normal")
+            if on:
+                return
+        except tk.TclError:
+            pass
+        try:
+            self.root.attributes("-zoomed", on)                 # Linux (X11)
+        except tk.TclError:
+            pass
+
+    def _track_window(self):
+        """Tam ekran durumunu ve tam ekran değilkenki boyut/konumu günceller."""
+        state = self.root.state()
+        if state == "iconic":                # simge durumunda konum -32000 olur
+            return
+        self._zoomed = self._is_zoomed()
+        if state == "normal" and not self._zoomed:
+            self._normal_geometry = self.root.geometry()
+
+    def _on_configure(self, event):
+        if event.widget is self.root:
+            self._track_window()
+
     # ---- tablo ------------------------------------------------------------
     def _sort_key(self, col):
         if col == "ping":
@@ -860,6 +1193,7 @@ class App:
         webbrowser.open(f"steam://connect/{s['ip']}:{s['game_port']}")
 
     def _on_close(self):
+        self._save_settings()                # hata olsa da kapanış sürer
         self.stop.set()
         if self.auto_clear_var.get():        # kapanırken panoda anahtar kaldıysa sil
             key = self.key_var.get().strip()
