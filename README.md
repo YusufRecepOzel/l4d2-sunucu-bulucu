@@ -110,9 +110,9 @@ temada da açık renkli görünebilir.
 |---|---|---|
 | Sunucu kapasitesi tam olarak | Açık, 8 | Yalnızca bu kapasitedeki sunucular (ör. 4v4 Versus için 8) |
 | En az gerçek oyuncu (bot hariç) | Açık, 1 | Botlar sayılmaz; boş sunucular elenir |
-| En yüksek ping (ms) | Açık, 120 | Bu değerin üstündeki sunucular gizlenir |
+| En yüksek ping (ms) | Açık, 150 | Bu değerin üstündeki sunucular gizlenir |
 | Sunucu adında şu geçsin | Kapalı | Sunucu adında bu metin geçenler (büyük/küçük harf fark etmez) |
-| Sadece Versus modu | Açık | Etiketinde ya da adında "versus" geçenler |
+| Sadece Versus modu | Kapalı | Etiketinde ya da adında "versus" geçenler |
 | Dolu sunucuları gizle | Açık | Gerçek oyuncu sayısı kapasiteye ulaşmış olanlar gizlenir |
 | Valve'ın resmi sunucularını gizle | Açık | Valve'ın kendi sunucuları (tahmini, aşağıya bak) |
 | Sadece orijinal haritalar (modsuz) | Açık | `c1m1_hotel` gibi oyunun kendi haritaları |

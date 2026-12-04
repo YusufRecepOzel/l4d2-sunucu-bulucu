@@ -110,9 +110,9 @@ stay light even in the dark theme.
 |---|---|---|
 | Server capacity exactly | On, 8 | Only servers with this capacity (e.g. 8 for 4v4 Versus) |
 | Min. real players (no bots) | On, 1 | Bots are not counted; empty servers are dropped |
-| Max ping (ms) | On, 120 | Hides servers above this ping |
+| Max ping (ms) | On, 150 | Hides servers above this ping |
 | Server name contains | Off | Server name contains this text (case-insensitive) |
-| Versus mode only | On | Tags or name contain "versus" |
+| Versus mode only | Off | Tags or name contain "versus" |
 | Hide full servers | On | Hides servers whose real player count reached capacity |
 | Hide official Valve servers | On | Valve's own servers (an estimate, see below) |
 | Original maps only (no mods) | On | The game's own maps such as `c1m1_hotel` |

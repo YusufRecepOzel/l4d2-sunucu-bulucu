@@ -796,11 +796,11 @@ MIN_WINDOW_HEIGHT = 620                        # en küçük genişlik içeriğe
 VALUE_TOGGLES = [
     ("exact_max_on", "f_exact_max", True, ("exact_max", 8, 1, 32)),
     ("min_real_on", "f_min_real", True, ("min_real", 1, 1, 32)),
-    ("ping_on", "f_ping", True, ("ping_max", 120, 10, 999)),
+    ("ping_on", "f_ping", True, ("ping_max", 150, 10, 999)),
     ("name_on", "f_name", False, ("name_text", "", "text")),
 ]
 SIMPLE_TOGGLES = [
-    ("versus", "f_versus", True),
+    ("versus", "f_versus", False),        # "versus" etiketi olmayan çok sunucu var
     ("hide_full", "f_hide_full", True),
     ("hide_official", "f_hide_official", True),
     ("standard_maps", "f_standard_maps", True),
