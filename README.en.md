@@ -82,6 +82,11 @@ same folder**:
 
 ## Getting a Steam Web API key
 
+**Why is a key needed?** Steam only hands out the server list with a Web API
+key; Valve shut down the old keyless list service (master server). The
+program uses the key only to fetch that list. If you like, you can revoke
+the key on the same page when you are done.
+
 1. Sign in to Steam and open <https://steamcommunity.com/dev/apikey>.
 2. You can enter anything as the "Domain Name" (e.g. `localhost`).
 3. Copy the 32-character key.

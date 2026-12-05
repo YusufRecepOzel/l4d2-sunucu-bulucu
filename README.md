@@ -83,6 +83,11 @@ dosyasını indir (ya da sayfanın üstündeki yeşil **Code** düğmesi →
 
 ## Steam Web API anahtarı alma
 
+**Neden anahtar gerekiyor?** Steam, sunucu listesini yalnızca bir Web API
+anahtarıyla veriyor; eskiden anahtarsız çalışan liste servisini (master
+server) Valve kapattı. Program anahtarı yalnızca bu listeyi almak için
+kullanır. İstersen işin bitince anahtarı aynı sayfadan iptal edebilirsin.
+
 1. Steam'e giriş yapıp <https://steamcommunity.com/dev/apikey> adresine git.
 2. "Domain Name" kutusuna herhangi bir şey yazabilirsin (ör. `localhost`).
 3. Çıkan 32 karakterlik kodu kopyala.
